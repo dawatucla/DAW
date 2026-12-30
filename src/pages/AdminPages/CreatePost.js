@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useRef} from 'react';
+import React, {useState, useEffect, useRef, useMemo} from 'react';
 import { addDoc, collection } from 'firebase/firestore';
 import { db, auth, storage } from "../../firebase-config";
 import { useNavigate } from 'react-router-dom';
@@ -7,6 +7,8 @@ import { v4 } from 'uuid';
 import Quill from 'quill';
 import Editor from '../../components/Editor';
 import "./Admin.css";
+import imageCompression from "browser-image-compression";
+
 
 const Delta = Quill.import('delta');
 
@@ -39,33 +41,69 @@ function CreatePost({isAuth}){
             navigate("/admin/dashboard");
     };
 
+    /* Editor customization */
 
-    // const uploadFile = async () => {
-    //     if (!fileUpload) return;
+    const compressImagetoWebP = async (file) => {
+      const options = {
+        maxSizeMB: 1,
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+        fileType: "image/webp",
+        initialQuality: 0.8,
+      };
+      return await imageCompression(file, options);
+    };
 
-    //     const ext = fileUpload.name.split('.').pop();
-    //     const id = v4();
-    //     const fileName = `${id}.${ext}`;
-    //     const fileRef = ref(storage, fileName);
+    const imageHandler = () => {
+        const input = document.createElement('input');
+        input.setAttribute('type', 'file');
+        input.setAttribute('accept', 'image/*');
+        input.click();
 
-    //     try {
-    //         const snapshot = await uploadBytes(fileRef, fileUpload);
-    //         const url = await getDownloadURL(snapshot.ref);
+        input.onchange = async () => {
+            const file = input.files[0];
+            if (!file) return;
 
-    //         setHasAudio(true);
-    //         setAudioURL(url);
+            const compressedFile = await compressImagetoWebP(file);
+            const originalNameWithoutExtension = file.name.replace(/\.[^/.]+$/, "");
+            const uniqueName = `${v4()}-${originalNameWithoutExtension}.webp`;
+            const fileName = `postImages/${uniqueName}`;
+            const storageRef = ref(storage, fileName);
 
-    //         alert(`FILE UPLOADED ${fileName}`);
-    //         console.log("FILE UPLOADED", url);
-    //     } catch (err) {
-    //         console.error(err);
-    //         alert(`Upload failed: ${err.message}`);
-    //     }
-    // };
+            try {
+                const snapshot = await uploadBytes(storageRef, compressedFile);
+                const url = await getDownloadURL(snapshot.ref);
+
+                const quill = quillRef.current; 
+                const range = quill.getSelection();
+                quill.insertEmbed(range.index, 'image', url);
+                quill.setSelection(range.index + 1);
+            } catch (error) {
+                console.error("Upload failed:", error);
+            }
+        };
+    };
+
+
+    // Define the modules object
+    const modules = useMemo(() => ({
+            toolbar: {
+                container: [
+                    [{ header: [1, 2, false] }],
+                    ['bold', 'italic', 'underline'],
+                    ['image', 'link'],
+                    ['clean']
+                ],
+                handlers: {
+                    image: imageHandler
+                }
+            }
+        }
+    ), []);
 
     return (
         <div className="createPostPage">
-            <div className="cpContainer">
+            <div className="createPostContainer">
                 <h1>Create Post</h1>
                 <div className="inputGroup">
                     <label>Title:</label>
@@ -89,6 +127,7 @@ function CreatePost({isAuth}){
                     <label>Post:</label>
                     <Editor
                         ref={quillRef}
+                        modules={modules}
                         defaultValue={new Delta()
                             .insert("type that shit out twin ฅ^>⩊<^ ฅ")
                             .insert('\n')
